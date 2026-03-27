@@ -1,52 +1,63 @@
 import React, { useState, useEffect } from 'react';
 import { Plus, Check, Trash2, LayoutList, CheckCircle2, Circle } from 'lucide-react';
+import { collection, addDoc, onSnapshot, doc, updateDoc, deleteDoc, query, orderBy, serverTimestamp } from 'firebase/firestore';
+import { db } from './firebase';
 import './App.css';
 
 function App() {
-  const [todos, setTodos] = useState(() => {
-    const saved = localStorage.getItem('todos');
-    if (saved) {
-      return JSON.parse(saved);
-    } else {
-      return [
-        { id: 1, text: 'Clean up the house', completed: false },
-        { id: 2, text: 'Attend team meeting', completed: true },
-        { id: 3, text: 'Finish React coding task', completed: false }
-      ];
-    }
-  });
-  
+  const [todos, setTodos] = useState([]);
   const [inputValue, setInputValue] = useState('');
   const [filter, setFilter] = useState('all'); // 'all', 'active', 'completed'
 
   useEffect(() => {
-    localStorage.setItem('todos', JSON.stringify(todos));
-  }, [todos]);
+    // 1. Create a query that orders items by createdAt (descending)
+    const q = query(collection(db, 'todos'), orderBy('createdAt', 'desc'));
+    
+    // 2. Setup real-time listener
+    const unsubscribe = onSnapshot(q, (querySnapshot) => {
+      const todosArr = [];
+      querySnapshot.forEach((doc) => {
+        todosArr.push({ ...doc.data(), id: doc.id });
+      });
+      setTodos(todosArr);
+    });
 
-  const handleAddTodo = (e) => {
+    return () => unsubscribe();
+  }, []);
+
+  const handleAddTodo = async (e) => {
     e.preventDefault();
     if (inputValue.trim() === '') return;
     
-    const newTodo = {
-      id: Date.now(),
-      text: inputValue,
-      completed: false
-    };
-    
-    setTodos([newTodo, ...todos]);
-    setInputValue('');
+    try {
+      await addDoc(collection(db, 'todos'), {
+        text: inputValue,
+        completed: false,
+        createdAt: serverTimestamp()
+      });
+      setInputValue('');
+    } catch (error) {
+      console.error("Error adding document: ", error);
+    }
   };
 
-  const toggleTodo = (id) => {
-    setTodos(
-      todos.map((todo) =>
-        todo.id === id ? { ...todo, completed: !todo.completed } : todo
-      )
-    );
+  const toggleTodo = async (todo) => {
+    try {
+      const todoRef = doc(db, 'todos', todo.id);
+      await updateDoc(todoRef, {
+        completed: !todo.completed
+      });
+    } catch (error) {
+      console.error("Error updating document: ", error);
+    }
   };
 
-  const deleteTodo = (id) => {
-    setTodos(todos.filter((todo) => todo.id !== id));
+  const deleteTodo = async (id) => {
+    try {
+      await deleteDoc(doc(db, 'todos', id));
+    } catch (error) {
+      console.error("Error deleting document: ", error);
+    }
   };
 
   const filteredTodos = todos.filter((todo) => {
@@ -80,28 +91,26 @@ function App() {
         </button>
       </form>
 
-      {todos.length > 0 && (
-        <div className="filters">
-          <button 
-            className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
-            onClick={() => setFilter('all')}
-          >
-            All
-          </button>
-          <button 
-            className={`filter-btn ${filter === 'active' ? 'active' : ''}`}
-            onClick={() => setFilter('active')}
-          >
-            Active
-          </button>
-          <button 
-            className={`filter-btn ${filter === 'completed' ? 'active' : ''}`}
-            onClick={() => setFilter('completed')}
-          >
-            Completed
-          </button>
-        </div>
-      )}
+      <div className="filters">
+        <button 
+          className={`filter-btn ${filter === 'all' ? 'active' : ''}`}
+          onClick={() => setFilter('all')}
+        >
+          All
+        </button>
+        <button 
+          className={`filter-btn ${filter === 'active' ? 'active' : ''}`}
+          onClick={() => setFilter('active')}
+        >
+          Active
+        </button>
+        <button 
+          className={`filter-btn ${filter === 'completed' ? 'active' : ''}`}
+          onClick={() => setFilter('completed')}
+        >
+          Completed
+        </button>
+      </div>
 
       {filteredTodos.length > 0 ? (
         <ul className="todo-list">
@@ -112,7 +121,7 @@ function App() {
                   type="checkbox"
                   className="todo-checkbox"
                   checked={todo.completed}
-                  onChange={() => toggleTodo(todo.id)}
+                  onChange={() => toggleTodo(todo)}
                   id={`todo-${todo.id}`}
                 />
                 <div className="checkbox-custom">
